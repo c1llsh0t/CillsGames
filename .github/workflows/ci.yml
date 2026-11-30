@@ -33,7 +33,15 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm install --no-audit --no-fund
-      - run: npm run test:rules
+      - name: Regeln im Emulator testen
+        run: |
+          set -o pipefail
+          npm run test:rules 2>&1 | tee rules.log || {
+            # Fehlerdetails als sichtbaren Hinweis ausgeben (auch ohne GitHub-Login lesbar)
+            msg=$(grep -E -A25 "^not ok|^\s+not ok|Error:" rules.log | head -120 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=Firestore-Regeln::${msg:0:3800}"
+            exit 1
+          }
 
   e2e:
     name: Browser-Test (alle 20 Spiele)
