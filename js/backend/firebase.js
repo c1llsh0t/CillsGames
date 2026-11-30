@@ -1,7 +1,7 @@
 // Firebase-Backend (Auth + Firestore). Alle Datenbankzugriffe der App laufen über diese Datei.
 // Die Firestore-Regeln (firestore.rules) prüfen auf dem Server, dass niemand fremde Daten ändert.
 import { firebaseConfig } from '../firebase-config.js';
-import { nameToEmail } from '../util.js';
+import { nameToEmail, nameKey, makeResetCode } from '../util.js';
 
 const SDK = new URL('../../vendor/firebase/', import.meta.url).href;
 
@@ -36,6 +36,15 @@ export async function createFirebaseBackend({ emulator = null } = {}) {
     };
   }
 
+  /** Welche Login-Adresse gehört zu diesem Namen? (nach einem Passwort-Reset eine neue) */
+  async function loginEmail(name) {
+    try {
+      const snap = await F.getDoc(d('logins', nameKey(name)));
+      if (snap.exists()) return snap.data().email;
+    } catch { /* dann Standard-Adresse */ }
+    return nameToEmail(name);
+  }
+
   return {
     kind: 'firebase',
 
@@ -50,8 +59,68 @@ export async function createFirebaseBackend({ emulator = null } = {}) {
     },
 
     async login(name, password) {
-      const cred = await A.signInWithEmailAndPassword(auth, nameToEmail(name), password);
+      const cred = await A.signInWithEmailAndPassword(auth, await loginEmail(name), password);
       return cred.user.uid;
+    },
+
+    // ── Passwort zurücksetzen ──
+    // Firebase lässt im Gratis-Plan nur den Besitzer selbst sein Passwort ändern. Darum:
+    // 1. Admin erstellt einen geheimen Code (resets/{code}) mit einer Kopie des Spielstands.
+    // 2. Der Spieler löst ihn ein: Es entsteht ein neues Login mit neuem Passwort, der Spielstand
+    //    wird übernommen und logins/{name} zeigt ab jetzt auf das neue Login. Der Code wird gelöscht.
+    async createPasswordReset(user, role) {
+      const { id, ...data } = user;
+      const code = makeResetCode();
+      const b = F.writeBatch(db);
+      b.set(d('resets', code), { key: nameKey(data.name), name: data.name, oldUid: id, user: data, role: role || null, createdAt: Date.now() });
+      b.delete(d('users', id));
+      b.delete(d('leaderboard', id));
+      if (role) b.delete(d('roles', id));
+      await b.commit();
+      return code;
+    },
+
+    async listPasswordResets() {
+      return docsOf(await F.getDocs(col('resets')));
+    },
+
+    /** Reset zurücknehmen: Spielstand wieder unter dem alten Konto speichern. */
+    async cancelPasswordReset(code) {
+      const snap = await F.getDoc(d('resets', code));
+      if (!snap.exists()) return;
+      const R = snap.data();
+      const b = F.writeBatch(db);
+      b.set(d('users', R.oldUid), R.user);
+      b.set(d('leaderboard', R.oldUid), publicProfile(R.user));
+      if (R.role) b.set(d('roles', R.oldUid), { role: R.role, name: R.name });
+      b.delete(d('resets', code));
+      await b.commit();
+    },
+
+    async redeemPasswordReset(name, code, newPassword) {
+      const key = nameKey(name);
+      const snap = await F.getDoc(d('resets', code));
+      if (!snap.exists() || snap.data().key !== key) throw Object.assign(new Error('reset'), { code: 'reset/invalid' });
+      const R = snap.data();
+      const email = `${key}+r${Date.now().toString(36)}@cillsgames.local`;
+      const cred = await A.createUserWithEmailAndPassword(auth, email, newPassword);
+      try {
+        try { await A.updateProfile(cred.user, { displayName: R.name }); } catch { /* nicht kritisch */ }
+        const uid = cred.user.uid;
+        const b = F.writeBatch(db);
+        b.set(d('logins', key), { email, uid, code });
+        b.set(d('users', uid), R.user);
+        b.set(d('leaderboard', uid), publicProfile(R.user));
+        if (R.role) b.set(d('roles', uid), { role: R.role, name: R.name });
+        b.delete(d('resets', code));
+        await b.commit();
+        return uid;
+      } catch (e) {
+        // Neues Login wieder entfernen, damit kein leeres Konto übrig bleibt
+        try { await cred.user.delete(); } catch { /* egal */ }
+        try { await A.signOut(auth); } catch { /* egal */ }
+        throw e;
+      }
     },
 
     logout: () => A.signOut(auth),

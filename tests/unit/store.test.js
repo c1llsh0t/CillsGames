@@ -230,3 +230,68 @@ test('Eigener Titel wird nicht überschrieben', () => {
   assert.ok(u.inventory.includes('title_leiter'));
   assert.equal(u.equipped.title, 'title_pro');
 });
+
+test('Passwort-Reset: Code erstellen, einlösen, Spielstand und Rolle bleiben', async () => {
+  const { normalizeResetCode } = await import('../../js/util.js');
+  await loginAs('Vergesslich', 'altesPw1');
+  store.getState().user.points = 777;
+  store.getState().user.stars = 5;
+  store.getState().user.inventory.push('badge_fire');
+  await store.save();
+  const oldUid = store.getState().uid;
+  await backend.logout();
+  await loginAs('CillX1');
+  await backend.claimOwnerAdmin(store.getState().uid, 'CillX1');
+  await backend.setRole(oldUid, 'leiter', 'Vergesslich');
+  const victim = { id: oldUid, ...(await backend.getUser(oldUid)) };
+  const code = await backend.createPasswordReset(victim, 'leiter');
+  assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.equal((await backend.listPasswordResets()).length, 1);
+  assert.equal((await backend.getLeaderboard()).some((r) => r.name === 'Vergesslich'), false, 'nicht doppelt in der Rangliste');
+  await backend.logout();
+  // falscher Name / falscher Code
+  await assert.rejects(backend.redeemPasswordReset('Jemand', code, 'neuesPw1'), { code: 'reset/invalid' });
+  await assert.rejects(backend.redeemPasswordReset('Vergesslich', 'AAAA-BBBB-CCCC', 'neuesPw1'), { code: 'reset/invalid' });
+  // richtig (Kleinschreibung + Leerzeichen werden toleriert)
+  const job = backend.redeemPasswordReset('vergesslich', normalizeResetCode(' ' + code.toLowerCase().replace(/-/g, ' ') + ' '), 'neuesPw1');
+  store.holdAuth(job);
+  await job;
+  const info = await new Promise((r) => { const off = backend.onAuthChange((i) => { off(); r(i); }); });
+  await store.loadSession(info);
+  assert.equal(store.user().name, 'Vergesslich');
+  assert.equal(store.user().points, 777);
+  assert.equal(store.user().stars, 5);
+  assert.ok(store.user().inventory.includes('badge_fire'));
+  assert.equal(store.getState().role, 'leiter');
+  // Code ist verbraucht, altes Passwort geht nicht mehr, neues schon
+  await assert.rejects(backend.redeemPasswordReset('Vergesslich', code, 'x23456'), { code: 'reset/invalid' });
+  await backend.logout();
+  await assert.rejects(backend.login('Vergesslich', 'altesPw1'), { code: 'auth/invalid-credential' });
+  assert.ok(await backend.login('Vergesslich', 'neuesPw1'));
+  assert.equal((await backend.getLeaderboard()).filter((r) => r.name === 'Vergesslich').length, 1);
+});
+
+test('Passwort-Reset zurücknehmen stellt alles wieder her', async () => {
+  await loginAs('Zurueck', 'altesPw1');
+  store.getState().user.points = 42;
+  await store.save();
+  const uid = store.getState().uid;
+  await backend.logout();
+  await loginAs('CillX11');
+  await backend.claimOwnerAdmin(store.getState().uid, 'CillX11');
+  const code = await backend.createPasswordReset({ id: uid, ...(await backend.getUser(uid)) }, null);
+  await backend.cancelPasswordReset(code);
+  assert.equal((await backend.getUser(uid)).points, 42);
+  assert.equal((await backend.listPasswordResets()).length, 0);
+  await backend.logout();
+  assert.ok(await backend.login('Zurueck', 'altesPw1'));
+});
+
+test('Reset-Codes: Format und Normalisierung', async () => {
+  const { makeResetCode, normalizeResetCode } = await import('../../js/util.js');
+  const codes = new Set(Array.from({ length: 200 }, () => makeResetCode()));
+  assert.equal(codes.size, 200);
+  for (const c of codes) assert.match(c, /^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/);
+  assert.equal(normalizeResetCode('k7qm 2xwd 9hpt'), 'K7QM-2XWD-9HPT');
+  assert.equal(normalizeResetCode('zu-kurz'), '');
+});

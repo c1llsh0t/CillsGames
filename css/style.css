@@ -522,3 +522,8 @@ textarea.input { resize: vertical; min-height: 70px; }
 
 .quiz-jokers { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 .quiz-a.gone { opacity: .2; }
+
+/* Passwort-Code */
+.reset-code { font: 900 1.7rem ui-monospace, monospace; letter-spacing: 3px; text-align: center; padding: 14px; border-radius: 14px; background: rgba(0, 212, 255, 0.1); border: 2px dashed rgba(0, 212, 255, 0.5); color: var(--cyan); user-select: all; margin-bottom: 14px; }
+.reset-steps { margin: 0 0 10px 20px; color: #cfd2e3; line-height: 1.8; }
+.code-input { font-family: ui-monospace, monospace; letter-spacing: 2px; text-transform: uppercase; }
