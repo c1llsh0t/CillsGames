@@ -6,8 +6,8 @@
   "type": "module",
   "license": "GPL-3.0-only",
   "author": "Cillian Fontannaz",
-  "repository": { "type": "git", "url": "https://github.com/CillX111/CillsGames.git" },
-  "homepage": "https://cillx111.github.io/CillsGames/",
+  "repository": { "type": "git", "url": "https://github.com/c1llsh0t/CillsGames.git" },
+  "homepage": "https://c1llsh0t.github.io/CillsGames/",
   "scripts": {
     "start": "node scripts/serve.mjs",
     "test": "node --test tests/unit/*.test.js",
