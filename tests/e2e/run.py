@@ -119,6 +119,9 @@ def play_canvas(page, keys, secs=3.0, clicks=False):
     box = c.bounding_box()
     end = time.time() + secs
     while time.time() < end:
+        # Ist die Runde schon vorbei, liegt das "Spiel vorbei"-Fenster darüber: nicht mehr hineinklicken
+        if page.locator('.dialog-backdrop.show').count():
+            break
         k = random.choice(keys)
         page.keyboard.down(k); page.wait_for_timeout(random.randint(30, 160)); page.keyboard.up(k)
         if clicks and box:
