@@ -1,7 +1,7 @@
 // Lokales Backend: gleiche Schnittstelle wie firebase.js, speichert aber nur im Browser (localStorage).
 // Wird benutzt, wenn Firebase nicht erreichbar ist (Offline-Modus) und für automatische Tests.
 import { OWNER_USERNAMES } from '../firebase-config.js';
-import { nameToEmail } from '../util.js';
+import { nameToEmail, nameKey, makeResetCode } from '../util.js';
 import { ALL_ROLE_ITEM_IDS, allowedRoleItems } from '../data/shop.js';
 
 const KEY = 'cg_localdb_v1';
@@ -21,7 +21,7 @@ async function hash(text) {
 }
 
 export function createLocalBackend(storage = globalThis.localStorage) {
-  let mem = { accounts: {}, users: {}, leaderboard: {}, roles: {}, feedbacks: {}, vouchers: {}, staffLog: {}, session: null };
+  let mem = { accounts: {}, users: {}, leaderboard: {}, roles: {}, feedbacks: {}, vouchers: {}, staffLog: {}, resets: {}, session: null };
   try {
     const raw = storage?.getItem(KEY);
     if (raw) mem = { ...mem, ...JSON.parse(raw) };
@@ -108,6 +108,49 @@ export function createLocalBackend(storage = globalThis.localStorage) {
     },
 
     async getRole(uid) { return roleOf(uid); },
+
+    async createPasswordReset(user, role) {
+      requireAdmin();
+      const { id, ...data } = user;
+      const code = makeResetCode();
+      mem.resets = mem.resets || {};
+      mem.resets[code] = { key: nameKey(data.name), name: data.name, oldUid: id, user: clone(data), role: role || null, createdAt: Date.now() };
+      delete mem.users[id]; delete mem.leaderboard[id]; delete mem.roles[id];
+      persist();
+      return code;
+    },
+    async listPasswordResets() {
+      requireAdmin();
+      return Object.entries(mem.resets || {}).map(([id, v]) => ({ id, ...clone(v) }));
+    },
+    async cancelPasswordReset(code) {
+      requireAdmin();
+      const R = mem.resets?.[code];
+      if (!R) return;
+      mem.users[R.oldUid] = clone(R.user);
+      mem.leaderboard[R.oldUid] = publicProfile(R.user);
+      if (R.role) mem.roles[R.oldUid] = { role: R.role, name: R.name };
+      delete mem.resets[code];
+      persist();
+    },
+    async redeemPasswordReset(name, code, newPassword) {
+      const R = mem.resets?.[code];
+      if (!R || R.key !== nameKey(name)) throw err('reset/invalid');
+      if (String(newPassword).length < 6) throw err('auth/weak-password');
+      // Wie bei Firebase: neues Login (neue uid), Spielstand übernehmen, altes Login stilllegen
+      const email = nameToEmail(name);
+      for (const [uid, a] of Object.entries(mem.accounts)) if (a.email === email) delete mem.accounts[uid];
+      const uid = 'local_' + newId();
+      mem.accounts[uid] = { name: R.name, email, pass: await hash(email + ':' + newPassword) };
+      mem.users[uid] = clone(R.user);
+      mem.leaderboard[uid] = publicProfile(R.user);
+      if (R.role) mem.roles[uid] = { role: R.role, name: R.name };
+      delete mem.resets[code];
+      mem.session = uid;
+      persist();
+      emit();
+      return uid;
+    },
 
     async claimOwnerAdmin(uid, name) {
       const acc = mem.accounts[uid];

@@ -171,3 +171,101 @@ test('Admin-/Leiter-Titel nur mit passender Rolle', async () => {
   // Rangliste: Admin-Titel tragen ohne Rolle geht nicht
   await assertFails(setDoc(doc(db(ALICE), 'leaderboard/alice'), { name: 'Alice', stars: 0, points: 1000, gamesPlayed: 0, topScore: 0, equipped: { title: 'title_admin' } }));
 });
+
+// ── Passwort-Reset ─────────────────────────────────────────────
+const CODE = 'K7QM-2XWD-9HPT';
+async function adminMakeReset(role = null) {
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'roles/owner'), { role: 'admin', name: 'CillX11' }));
+  const f = db(OWNER);
+  const aliceData = (await env.withSecurityRulesDisabled(async (ctx) => (await getDoc(doc(ctx.firestore(), 'users/alice'))).data()));
+  const b = writeBatch(f);
+  b.set(doc(f, 'resets', CODE), { key: 'alice', name: 'Alice', oldUid: 'alice', user: aliceData, role, createdAt: 1 });
+  b.delete(doc(f, 'users/alice'));
+  b.delete(doc(f, 'leaderboard/alice'));
+  await b.commit();
+  return aliceData;
+}
+function claimBatch(who, data, { code = CODE, key = 'alice', role = null, email = who.email } = {}) {
+  const f = db(who);
+  const b = writeBatch(f);
+  b.set(doc(f, 'logins', key), { email, uid: who.uid, code });
+  b.set(doc(f, 'users', who.uid), data);
+  b.set(doc(f, 'leaderboard', who.uid), pub(data));
+  if (role) b.set(doc(f, 'roles', who.uid), { role, name: data.name });
+  b.delete(doc(f, 'resets', code));
+  return b.commit();
+}
+const NEW_ALICE = { uid: 'alice2', email: 'alice+r1@cillsgames.local' };
+
+test('Reset: nur Admin erstellt Codes, Code ist abrufbar, Liste nur für Admin', async () => {
+  await assertFails(setDoc(doc(db(ALICE), 'resets/HACK-HACK-HACK'), { key: 'bob', name: 'Bob', oldUid: 'bob', user: {}, role: null, createdAt: 1 }));
+  await adminMakeReset();
+  await assertSucceeds(getDoc(doc(env.unauthenticatedContext().firestore(), 'resets', CODE)));
+  await assertFails(getDocs(collection(db(ALICE), 'resets')));
+  await assertSucceeds(getDocs(collection(db(OWNER), 'resets')));
+});
+
+test('Reset einlösen: Spielstand wird 1:1 übernommen, Code ist danach weg', async () => {
+  const data = await adminMakeReset();
+  await assertSucceeds(claimBatch(NEW_ALICE, data));
+  await assertSucceeds(getDoc(doc(db(NEW_ALICE), 'users/alice2')));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    if ((await getDoc(doc(ctx.firestore(), 'resets', CODE))).exists()) throw new Error('Code nicht gelöscht');
+  });
+});
+
+test('Reset einlösen: gefälschte Punkte werden abgelehnt', async () => {
+  const data = await adminMakeReset();
+  await assertFails(claimBatch(NEW_ALICE, { ...data, points: data.points + 50000 }));
+});
+
+test('Reset einlösen: Code für anderen Namen oder falscher Code geht nicht', async () => {
+  const data = await adminMakeReset();
+  const bobData = baseUser('Bob', { points: 1000, totalPointsEver: 1000 });
+  await assertFails(claimBatch({ uid: 'mallory', email: 'bob+r1@cillsgames.local' }, bobData, { key: 'bob' }));
+  await assertFails(claimBatch(NEW_ALICE, data, { code: 'AAAA-BBBB-CCCC' }));
+});
+
+test('Reset einlösen: Code muss im selben Schritt gelöscht werden (nur einmal nutzbar)', async () => {
+  const data = await adminMakeReset();
+  const f = db(NEW_ALICE);
+  const b = writeBatch(f);
+  b.set(doc(f, 'logins', 'alice'), { email: NEW_ALICE.email, uid: NEW_ALICE.uid, code: CODE });
+  b.set(doc(f, 'users', NEW_ALICE.uid), data);
+  b.set(doc(f, 'leaderboard', NEW_ALICE.uid), pub(data));
+  await assertFails(b.commit());
+});
+
+test('Reset einlösen: Rolle wird nur übernommen, wenn der Admin sie gesichert hat', async () => {
+  const data = await adminMakeReset(null);
+  await assertFails(claimBatch(NEW_ALICE, data, { role: 'admin' }));
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'users/alice'), baseUser('Alice', { points: 1000, totalPointsEver: 1000 })));
+  const data2 = await adminMakeReset('leiter');
+  await assertSucceeds(claimBatch(NEW_ALICE, data2, { role: 'leiter' }));
+});
+
+test('Nach dem Reset: altes Login kann den Namen nicht mehr benutzen', async () => {
+  const data = await adminMakeReset();
+  await claimBatch(NEW_ALICE, data);
+  // altes Login (alice@cillsgames.local) versucht, wieder einen Spielstand anzulegen
+  await assertFails(setDoc(doc(db(ALICE), 'users/alice'), baseUser('Alice')));
+  // logins/alice umbiegen ohne Code geht nicht
+  await assertFails(setDoc(doc(db(ALICE), 'logins/alice'), { email: ALICE.email, uid: ALICE.uid, code: 'AAAA-BBBB-CCCC' }));
+});
+
+test('Niemand legt einen Spielstand unter fremdem Namen an', async () => {
+  const mallory = { uid: 'mallory', email: 'mallory@cillsgames.local' };
+  await assertFails(setDoc(doc(db(mallory), 'users/mallory'), baseUser('CillX11')));
+  await assertSucceeds(setDoc(doc(db(mallory), 'users/mallory'), baseUser('Mallory')));
+});
+
+test('Admin kann einen Reset zurücknehmen', async () => {
+  const data = await adminMakeReset();
+  const f = db(OWNER);
+  const b = writeBatch(f);
+  b.set(doc(f, 'users/alice'), data);
+  b.set(doc(f, 'leaderboard/alice'), pub(data));
+  b.delete(doc(f, 'resets', CODE));
+  await assertSucceeds(b.commit());
+});

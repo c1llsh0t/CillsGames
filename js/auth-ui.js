@@ -1,7 +1,7 @@
 // Login- und Registrierungsdialog.
 import { openDialog, toast } from './ui.js';
-import { getState, setPendingRegistration } from './store.js';
-import { validateUsername, validatePassword, friendlyError } from './util.js';
+import { getState, setPendingRegistration, holdAuth } from './store.js';
+import { validateUsername, validatePassword, friendlyError, normalizeResetCode } from './util.js';
 
 export function openAuthDialog(tab = 'login') {
   const d = openDialog({
@@ -17,6 +17,18 @@ export function openAuthDialog(tab = 'login') {
         <label class="field"><span>Passwort</span><input class="input" name="pass" type="password" autocomplete="current-password" required></label>
         <p class="form-error" role="alert"></p>
         <button class="btn btn-primary btn-block" type="submit">Einloggen</button>
+        <p class="center small"><button type="button" class="link" data-forgot>Passwort vergessen?</button></p>
+      </form>
+      <form class="auth-form" data-form="reset" novalidate hidden>
+        <h2 class="dialog-title">Neues Passwort 🔑</h2>
+        <p class="form-hint">Frag einen Admin nach einem <b>Passwort-Code</b>. Damit setzt du hier ein neues Passwort – deine Punkte, Sterne und Items bleiben erhalten.</p>
+        <label class="field"><span>Benutzername</span><input class="input" name="name" autocomplete="username" required maxlength="20"></label>
+        <label class="field"><span>Passwort-Code vom Admin</span><input class="input code-input" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" maxlength="20"></label>
+        <label class="field"><span>Neues Passwort</span><input class="input" name="pass" type="password" autocomplete="new-password" placeholder="Mindestens 6 Zeichen"></label>
+        <label class="field"><span>Neues Passwort wiederholen</span><input class="input" name="pass2" type="password" autocomplete="new-password"></label>
+        <p class="form-error" role="alert"></p>
+        <button class="btn btn-primary btn-block" type="submit">Passwort speichern</button>
+        <p class="center small"><button type="button" class="link" data-back>← Zurück zum Login</button></p>
       </form>
       <form class="auth-form" data-form="register" novalidate hidden>
         <h2 class="dialog-title">Konto erstellen ✨</h2>
@@ -35,6 +47,12 @@ export function openAuthDialog(tab = 'login') {
         root.querySelector(`[data-form=${t}] input`)?.focus();
       };
       tabs.forEach((b) => (b.onclick = () => show(b.dataset.tab)));
+      root.querySelector('[data-forgot]').onclick = () => {
+        const n = root.querySelector('[data-form=login] [name=name]').value;
+        show('reset');
+        if (n) root.querySelector('[data-form=reset] [name=name]').value = n;
+      };
+      root.querySelector('[data-back]').onclick = () => show('login');
       show(tab);
 
       root.querySelectorAll('.auth-form').forEach((form) => {
@@ -47,6 +65,28 @@ export function openAuthDialog(tab = 'login') {
           const name = field('name').value.trim();
           const pass = field('pass').value;
           const isReg = form.dataset.form === 'register';
+          if (form.dataset.form === 'reset') {
+            const code = normalizeResetCode(field('code').value);
+            const problem = (!name ? 'Bitte deinen Benutzernamen eingeben.' : '')
+              || (!code ? 'Der Code hat 12 Zeichen, z. B. K7QM-2XWD-9HPT.' : '')
+              || validatePassword(pass) || (pass !== field('pass2').value ? 'Die Passwörter stimmen nicht überein.' : '');
+            if (problem) { err.textContent = problem; return; }
+            btn.disabled = true;
+            btn.classList.add('is-busy');
+            try {
+              const job = getState().backend.redeemPasswordReset(name, code, pass);
+              holdAuth(job);
+              await job;
+              close(true);
+              toast(`✅ Neues Passwort gespeichert. Willkommen zurück, ${name}!`, 'success', 5000);
+            } catch (ex) {
+              err.textContent = friendlyError(ex);
+            } finally {
+              btn.disabled = false;
+              btn.classList.remove('is-busy');
+            }
+            return;
+          }
           if (isReg) {
             const problem = validateUsername(name) || validatePassword(pass) || (pass !== field('pass2').value ? 'Die Passwörter stimmen nicht überein.' : '');
             if (problem) { err.textContent = problem; return; }

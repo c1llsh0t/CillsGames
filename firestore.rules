@@ -18,16 +18,36 @@ service cloud.firestore {
     function isAdmin() { return hasRole() && get(rolePath(me())).data.role == 'admin'; }
     function isStaff() { return hasRole() && get(rolePath(me())).data.role in ['admin', 'leiter']; }
 
-    // Besitzer-Konten: dürfen sich selbst die Admin-Rolle geben.
-    // Muss zu OWNER_USERNAMES in js/firebase-config.js passen (Name -> kleingeschrieben @cillsgames.local).
-    function isOwnerAccount() {
-      return signedIn() && request.auth.token.email in ['cillx1@cillsgames.local', 'cillx11@cillsgames.local'];
+    // ── Namen & Logins ───────────────────────────────────────────
+    // Ein Name gehört dem Login name@cillsgames.local – ausser nach einem Passwort-Reset:
+    // dann steht das aktuelle Login in logins/{name}.
+    function keyOf(name) { return name.lower().replace('[^a-z0-9]', '_'); }
+    function loginPath(key) { return /databases/$(database)/documents/logins/$(key); }
+    function resetPath(code) { return /databases/$(database)/documents/resets/$(code); }
+    function ownsName(key) {
+      return signedIn() && (exists(loginPath(key))
+        ? get(loginPath(key)).data.email == request.auth.token.email
+        : request.auth.token.email == key + '@cillsgames.local');
     }
+
+    // Einlösen eines Passwort-Codes: logins/{name} zeigt nach diesem Schreibvorgang auf genau
+    // dieses Login, der Code existierte vorher, gehört zu diesem Namen und wird im selben Schritt gelöscht.
+    function claimCode(key) { return getAfter(loginPath(key)).data.code; }
+    function validClaim(key) {
+      let L = getAfter(loginPath(key)).data;
+      return signedIn() && L.email == request.auth.token.email && L.uid == me()
+        && exists(resetPath(L.code)) && get(resetPath(L.code)).data.key == key
+        && !existsAfter(resetPath(L.code));
+    }
+
+    // Besitzer-Konten: dürfen sich selbst die Admin-Rolle geben.
+    // Muss zu OWNER_USERNAMES in js/firebase-config.js passen (Name kleingeschrieben).
+    function isOwnerAccount() { return ownsName('cillx1') || ownsName('cillx11'); }
 
     function nonNeg(v) { return v is number && v >= 0; }
 
     // Rollen-Items (Admin-/Leiter-Titel) darf nur besitzen bzw. tragen, wer die Rolle wirklich hat.
-    function uidHasRole(uid, roles) { return exists(rolePath(uid)) && get(rolePath(uid)).data.role in roles; }
+    function uidHasRole(uid, roles) { return existsAfter(rolePath(uid)) && getAfter(rolePath(uid)).data.role in roles; }
     function roleItemsOk(uid, items) {
       return (!items.hasAny(['title_admin', 'badge_admin']) || uidHasRole(uid, ['admin']))
           && (!items.hasAny(['title_leiter']) || uidHasRole(uid, ['admin', 'leiter']));
@@ -67,7 +87,15 @@ service cloud.firestore {
     // ── Spieler ──────────────────────────────────────────────────
     match /users/{uid} {
       allow read: if signedIn() && (me() == uid || isStaff());
-      allow create: if signedIn() && me() == uid && validNewUser(request.resource.data);
+      allow create: if signedIn() && (
+        // neuer Spieler: startet bei null und nur unter dem eigenen Namen
+        (me() == uid && validNewUser(request.resource.data) && ownsName(keyOf(request.resource.data.name)))
+        // Passwort-Reset eingelöst: exakt der vom Admin gesicherte Spielstand
+        || (me() == uid && validClaim(keyOf(request.resource.data.name))
+            && request.resource.data == get(resetPath(claimCode(keyOf(request.resource.data.name)))).data.user)
+        // Admin nimmt einen Reset zurück
+        || isAdmin()
+      );
       allow update: if signedIn() && (
         (me() == uid && validOwnUpdate())
         || isAdmin()
@@ -95,7 +123,9 @@ service cloud.firestore {
     match /roles/{uid} {
       allow read: if signedIn() && (me() == uid || isStaff());
       allow create, update: if (isAdmin() && request.resource.data.role in ['admin', 'leiter'])
-        || (signedIn() && me() == uid && isOwnerAccount() && request.resource.data.role == 'admin');
+        || (signedIn() && me() == uid && isOwnerAccount() && request.resource.data.role == 'admin')
+        || (signedIn() && me() == uid && validClaim(keyOf(request.resource.data.name))
+            && request.resource.data.role == get(resetPath(claimCode(keyOf(request.resource.data.name)))).data.role);
       allow delete: if isAdmin() && me() != uid;
     }
 
@@ -123,6 +153,31 @@ service cloud.firestore {
     match /staffLog/{id} {
       allow create: if isStaff() && request.resource.data.byUid == me();
       allow read, delete: if isAdmin();
+    }
+
+    // ── Passwort-Resets: der Code (12 zufällige Zeichen) ist das Geheimnis ──
+    match /resets/{code} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['key', 'name', 'oldUid', 'user', 'role', 'createdAt'])
+        && request.resource.data.key == keyOf(request.resource.data.name)
+        && (request.resource.data.role == null || request.resource.data.role in ['admin', 'leiter']);
+      allow delete: if isAdmin()
+        || (validClaim(resource.data.key) && claimCode(resource.data.key) == code);
+    }
+
+    // ── Aktuelles Login pro Name (nur nach einem Passwort-Reset vorhanden) ──
+    match /logins/{key} {
+      allow get: if true;
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(['email', 'uid', 'code'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.uid == me()
+        && exists(resetPath(request.resource.data.code))
+        && get(resetPath(request.resource.data.code)).data.key == key
+        && !existsAfter(resetPath(request.resource.data.code));
+      allow delete: if isAdmin();
     }
 
     // Alles andere (z. B. die alte Sammlung "config" mit Klartext-Passwörtern) ist gesperrt.

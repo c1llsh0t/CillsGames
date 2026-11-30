@@ -78,7 +78,16 @@ export function sanitizeUser(raw, fallbackName = 'Spieler') {
 
 // ── Laden & Speichern ────────────────────────────────────
 
+// Während eines Passwort-Resets meldet Firebase das neue Login, bevor der Spielstand übernommen ist.
+// Solange wartet loadSession, sonst würde es einen leeren Spielstand anlegen.
+let authHold = null;
+export function holdAuth(promise) {
+  authHold = promise;
+  promise.catch(() => {}).finally(() => { if (authHold === promise) authHold = null; });
+}
+
 export async function loadSession(authInfo) {
+  if (authHold) await authHold.catch(() => {});
   state.authResolved = true;
   if (!authInfo) {
     state.uid = null; state.user = null; state.role = null;

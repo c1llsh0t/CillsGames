@@ -88,7 +88,7 @@ export function renderLeiter(view) {
 function panel(view, mode) {
   const admin = mode === 'admin';
   const tabs = admin
-    ? [['users', '👥 Spieler'], ['vouchers', '🎟️ Gutscheine'], ['feedback', '⭐ Feedback'], ['log', '📜 Protokoll']]
+    ? [['users', '👥 Spieler'], ['resets', '🔑 Passwörter'], ['vouchers', '🎟️ Gutscheine'], ['feedback', '⭐ Feedback'], ['log', '📜 Protokoll']]
     : [['users', '👥 Spieler']];
   view.innerHTML = `
     <h1 class="page-title">${admin ? '🔐 Admin-Panel' : '👔 Leiter-Panel'}</h1>
@@ -100,7 +100,7 @@ function panel(view, mode) {
     body.onclick = null;
     body.dataset.tab = t;
     view.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
-    ({ users: usersTab, vouchers: vouchersTab, feedback: feedbackTab, log: logTab })[t](body, admin);
+    ({ users: usersTab, resets: resetsTab, vouchers: vouchersTab, feedback: feedbackTab, log: logTab })[t](body, admin);
   };
   view.querySelector('.tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) show(b.dataset.tab); });
   show('users');
@@ -133,6 +133,7 @@ async function usersTab(body, admin) {
           <button type="button" class="btn btn-ghost btn-small" data-a="games">🎮 Spiele</button>
           ${admin ? `<button type="button" class="btn btn-ghost btn-small" data-a="items">🎨 Items</button>
             <button type="button" class="btn btn-ghost btn-small" data-a="role">👔 Rolle</button>
+            <button type="button" class="btn btn-ghost btn-small" data-a="reset" ${u.id === store.getState().uid ? 'disabled title="Eigenes Passwort: Einstellungen → Passwort ändern"' : 'title="Passwort zurücksetzen"'}>🔑 Passwort</button>
             <button type="button" class="btn btn-danger btn-small" data-a="del" ${u.id === store.getState().uid ? 'disabled' : ''}>🗑️</button>` : ''}
         </div>
       </div>`).join('') || '<p class="empty">Keine Spieler gefunden.</p>';
@@ -184,6 +185,16 @@ async function usersTab(body, admin) {
         await log(`Rolle von „${u.name}" → ${r || 'keine'}`);
         toast('✅ Rolle gespeichert', 'success');
         draw(body.querySelector('[data-q]').value);
+      }
+      if (a === 'reset') {
+        if (u.id === store.getState().uid) return;
+        if (!(await confirmDialog('Passwort zurücksetzen', `Für „${u.name}" einen Passwort-Code erstellen?\n\nDas alte Passwort funktioniert danach nicht mehr. Der Spieler setzt mit dem Code ein neues – Punkte, Sterne, Items und Rolle bleiben erhalten.`, { okText: 'Code erstellen' }))) return;
+        const code = await be().createPasswordReset(u, roleOf[u.id] || null);
+        await log(`Passwort-Code für „${u.name}" erstellt`);
+        users.splice(users.indexOf(u), 1);
+        delete roleOf[u.id];
+        draw(body.querySelector('[data-q]').value);
+        showResetCode(u.name, code);
       }
       if (a === 'del') {
         if (!(await confirmDialog('Spieler löschen', `Alle Daten von „${u.name}" endgültig löschen?\n(Der Login bleibt in Firebase bestehen und muss dort separat gelöscht werden.)`, { okText: 'Löschen', danger: true }))) return;
@@ -259,6 +270,49 @@ function itemsDialog(u) {
       };
     },
   }).done;
+}
+
+// ── Passwort-Codes ─────────────────────────────────────────
+function showResetCode(name, code) {
+  openDialog({
+    title: '🔑 Passwort-Code',
+    content: `<p class="dialog-text">Gib diesen Code <b>${esc(name)}</b> (nur ihm/ihr):</p>
+      <div class="reset-code" data-code>${esc(code)}</div>
+      <ol class="reset-steps">
+        <li>Auf der Seite oben rechts <b>Login</b> antippen</li>
+        <li><b>Passwort vergessen?</b> wählen</li>
+        <li>Benutzername <b>${esc(name)}</b>, diesen Code und ein neues Passwort eingeben</li>
+      </ol>
+      <p class="muted small">Der Code funktioniert genau einmal. Offene Codes findest du unter „🔑 Passwörter“.</p>
+      <div class="dialog-actions"><button type="button" class="btn btn-ghost" data-copy>📋 Kopieren</button><button type="button" class="btn btn-primary" data-ok>Fertig</button></div>`,
+    onOpen(root, close) {
+      root.querySelector('[data-ok]').onclick = () => close();
+      root.querySelector('[data-copy]').onclick = () => navigator.clipboard?.writeText(code).then(() => toast('📋 Kopiert'), () => toast(code));
+    },
+  });
+}
+
+async function resetsTab(body) {
+  body.innerHTML = '<div class="loading">Lade…</div>';
+  let list;
+  try { list = await be().listPasswordResets(); } catch (e) { body.innerHTML = `<p class="empty error">${esc(friendlyError(e))}</p>`; return; }
+  if (body.dataset.tab !== 'resets') return;
+  list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  body.innerHTML = `<p class="muted">Spieler, die ihr Passwort vergessen haben: unter „👥 Spieler“ auf <b>🔑 Passwort</b> klicken.
+      Bis der Code eingelöst ist, erscheint der Spieler nicht in der Liste und nicht in der Rangliste.</p>
+    <div class="admin-list">${list.map((r) => `<div class="admin-row">
+      <div class="admin-name">👤 ${esc(r.name)} <small>Code: <code>${esc(r.id)}</code> · ${esc(new Date(r.createdAt).toLocaleString('de-CH'))}</small></div>
+      <div class="admin-ctrl"><button type="button" class="btn btn-ghost btn-small" data-show="${esc(r.id)}" data-name="${esc(r.name)}">Anzeigen</button>
+        <button type="button" class="btn btn-danger btn-small" data-cancel="${esc(r.id)}" data-name="${esc(r.name)}">Zurücknehmen</button></div></div>`).join('') || '<p class="empty">Keine offenen Passwort-Codes.</p>'}</div>`;
+  body.onclick = async (e) => {
+    const sh = e.target.closest('[data-show]');
+    if (sh) showResetCode(sh.dataset.name, sh.dataset.show);
+    const c = e.target.closest('[data-cancel]');
+    if (c && (await confirmDialog('Zurücknehmen', `Code für „${c.dataset.name}" löschen? Das alte Passwort gilt dann wieder.`, { okText: 'Zurücknehmen', danger: true }))) {
+      try { await be().cancelPasswordReset(c.dataset.cancel); await log(`Passwort-Code für „${c.dataset.name}" zurückgenommen`); resetsTab(body); }
+      catch (ex) { toast(friendlyError(ex), 'error'); }
+    }
+  };
 }
 
 // ── Gutscheine ─────────────────────────────────────────────
