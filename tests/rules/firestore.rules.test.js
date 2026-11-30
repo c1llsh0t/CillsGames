@@ -177,7 +177,8 @@ const CODE = 'K7QM-2XWD-9HPT';
 async function adminMakeReset(role = null) {
   await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'roles/owner'), { role: 'admin', name: 'CillX11' }));
   const f = db(OWNER);
-  const aliceData = (await env.withSecurityRulesDisabled(async (ctx) => (await getDoc(doc(ctx.firestore(), 'users/alice'))).data()));
+  let aliceData;
+  await env.withSecurityRulesDisabled(async (ctx) => { aliceData = (await getDoc(doc(ctx.firestore(), 'users/alice'))).data(); });
   const b = writeBatch(f);
   b.set(doc(f, 'resets', CODE), { key: 'alice', name: 'Alice', oldUid: 'alice', user: aliceData, role, createdAt: 1 });
   b.delete(doc(f, 'users/alice'));
