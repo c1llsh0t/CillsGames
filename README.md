@@ -17,7 +17,7 @@
 ☄️ Asteroids · 🚗 Car Racing · 🎯 Bubble Shooter · 📝 Wordle · ⭕ Tic Tac Toe · ⌨️ Typing Rush · 🃏 Memory ·
 🔴 Vier gewinnt · 💣 Minesweeper · 🏰 Tower Defense · 🧩 Tetris · ❓ Quiz Master · 👻 Pac-Man
 
-**Neu: 🔫 [Pixel Arena](https://c1llsh0t.github.io/CillsGames/pixelarena/)** – Online-Multiplayer-Ballerspiel. Raum erstellen, Code teilen, zusammen spielen (auch über verschiedene Netzwerke). Oder solo gegen Bots.
+**Neu: 🔫 [Pixel Arena](https://c1llsh0t.github.io/CillsGames/pixelarena/)** – Online-Multiplayer-Ballerspiel auf schwebenden Himmelsinseln (Pixelart, Springen, Waffen aufsammeln). Raum erstellen, Code teilen, zusammen spielen (auch über verschiedene Netzwerke). Oder solo gegen Bots.
 
 Punkte sammeln, gegen Sterne tauschen, in der Rangliste aufsteigen, im Shop das Profil gestalten.
 Läuft auf PC, Tablet und Handy.
