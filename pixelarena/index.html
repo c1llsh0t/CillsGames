@@ -186,16 +186,16 @@ const body = () => ({ x: 0, y: 0, vx: 0, vy: 0, og: false, jumps: 2, lj: false, 
 function step(g, p, I) {
   // Greifhaken
   if (I.g && !p.lg && !p.hs && p.hcd <= 0) { const h = hookHit(g, p.x, p.y - 1, I.a), ha = h ? h.a : I.a; p.hs = 1; p.hx = p.x; p.hy = p.y - 1; p.hvx = Math.cos(ha) * 12; p.hvy = Math.sin(ha) * 12; p.hl = 0; p.hev = 1; }
-  if (!I.g && p.hs) { if (p.hs === 2) p.jumps = Math.max(p.jumps, 1); p.hs = 0; p.hcd = 12; }
+  if (!I.g && p.hs) { if (p.hs === 2) p.jumps = Math.max(p.jumps, 1); p.hs = 0; p.hcd = 0; }
   p.lg = !!I.g; if (p.hcd > 0) p.hcd--;
-  if (p.hs === 1) for (let s = 0; s < 2; s++) { p.hx += p.hvx / 2; p.hy += p.hvy / 2; p.hl += 6; if (anyPx(g, p.hx, p.hy)) { p.hs = 2; break; } if (p.hl > HOOK) { p.hs = 0; p.hcd = 12; break; } }
+  if (p.hs === 1) for (let s = 0; s < 2; s++) { p.hx += p.hvx / 2; p.hy += p.hvy / 2; p.hl += 6; if (anyPx(g, p.hx, p.hy)) { p.hs = 2; break; } if (p.hl > HOOK) { p.hs = 0; p.hcd = 0; break; } }
   const run = RUN * (p.spd > 0 ? 1.4 : 1), mx = Math.max(-1, Math.min(1, I.mx));
   if (p.hs === 2) {
     const dx = p.hx - p.x, dy = p.hy - p.y, d = Math.hypot(dx, dy);
     if (d > 9) { p.vx += dx / d * 0.55 + mx * 0.06; p.vy += dy / d * 0.55 - GRAV * 0.5; } else { p.vx *= 0.7; p.vy = Math.min(p.vy, 0) - GRAV; }
     const sp = Math.hypot(p.vx, p.vy); if (sp > 5.5) { p.vx *= 5.5 / sp; p.vy *= 5.5 / sp; }
   } else p.vx += (mx * run - p.vx) * (p.og ? 0.3 : 0.12);
-  if (I.j && !p.lj && p.jumps > 0) { p.vy = JUMP; p.jumps--; p.og = false; p.jev = 1; if (p.hs) { p.hs = 0; p.hcd = 12; } }
+  if (I.j && !p.lj && p.jumps > 0) { p.vy = JUMP; p.jumps--; p.og = false; p.jev = 1; if (p.hs) p.hs = 0; }
   p.lj = !!I.j;
   if (p.og && I.my > 0.6 && tileAt(g, Math.floor(p.x / T), Math.floor((p.y + 7) / T)) === 2) p.drop = 12;
   if (p.drop > 0) p.drop--;
@@ -840,6 +840,8 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => { keys.clear(); mouse.down = mouse.right = false; touch.mv = touch.am = touch.hk = null; });
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
+cv.addEventListener('mousedown', (e) => { mouse.used = true; mouse.down = !!(e.buttons & 1); mouse.right = !!(e.buttons & 2); });
+cv.addEventListener('mouseup', (e) => { mouse.down = !!(e.buttons & 1); mouse.right = !!(e.buttons & 2); });
 const hookBtn = () => ({ x: innerWidth - 70, y: innerHeight - 150, r: 34 });
 cv.addEventListener('pointerdown', (e) => {
   AC?.resume?.();
@@ -851,10 +853,10 @@ cv.addEventListener('pointerdown', (e) => {
   if (e.clientX < innerWidth / 2) { if (!touch.mv) touch.mv = o; } else if (!touch.am) touch.am = o;
 });
 cv.addEventListener('pointermove', (e) => {
-  if (e.pointerType === 'mouse') { mouse.x = e.clientX; mouse.y = e.clientY; mouse.used = true; return; }
+  if (e.pointerType === 'mouse') { mouse.x = e.clientX; mouse.y = e.clientY; mouse.used = true; mouse.down = !!(e.buttons & 1); mouse.right = !!(e.buttons & 2); return; }
   for (const k of ['mv', 'am', 'hk']) if (touch[k]?.id === e.pointerId) { touch[k].x = e.clientX; touch[k].y = e.clientY; }
 });
-const pUp = (e) => { if (e.pointerType === 'mouse') { if (e.button === 0) mouse.down = false; if (e.button === 2) mouse.right = false; return; } for (const k of ['mv', 'am', 'hk']) if (touch[k]?.id === e.pointerId) touch[k] = null; };
+const pUp = (e) => { if (e.pointerType === 'mouse') { mouse.down = !!(e.buttons & 1); mouse.right = !!(e.buttons & 2); return; } for (const k of ['mv', 'am', 'hk']) if (touch[k]?.id === e.pointerId) touch[k] = null; };
 cv.addEventListener('pointerup', pUp); cv.addEventListener('pointercancel', pUp);
 
 function readInput(px, py) {
