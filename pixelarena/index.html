@@ -237,7 +237,7 @@ function fire(p) {
   const W = WEAP[p.w], mx = p.x + Math.cos(p.a) * 9, my = p.y + 1 + Math.sin(p.a) * 9;
   for (let i = 0; i < W.pel; i++) {
     const a = p.a + (Math.random() - 0.5) * W.spr * 2, sp = W.sp * (W.pel > 1 ? 0.85 + Math.random() * 0.3 : 1);
-    G.bullets.push({ x: mx, y: my, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, o: p.id, dmg: W.dmg, life: W.life || 90, w: p.w });
+    G.bullets.push({ x: mx, y: my, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, o: p.id, dmg: W.dmg * (p.bot ? 0.6 : 1), life: W.life || 90, w: p.w });
   }
   if (!p.og) { p.vx -= Math.cos(p.a) * W.kb * 0.8; if ('skl'.includes(p.w)) p.vy -= Math.sin(p.a) * W.kb * 1.2; }
   if (p.w === 'r') { p.vx -= Math.cos(p.a) * 1.2; p.vy -= Math.sin(p.a) * 1.2; }
@@ -279,10 +279,10 @@ function botThink(p) {
   if (see) {
     b.seen++;
     const W = WEAP[p.w], d = Math.hypot(en.x - p.x, en.y - p.y), tt = d / W.sp;
-    const ex = en.x + en.vx * tt, ey = en.y + en.vy * tt * 0.4 + (W.boom ? 6 : 0);
-    I.a = Math.atan2(ey - p.y - 1, ex - p.x) + (Math.random() - 0.5) * 0.12;
-    const range = p.w === 's' ? 120 : p.w === 'k' || p.w === 'l' ? 330 : 280;
-    if (b.seen > 10 && d < range && !en.inv && !(W.boom && d < 40)) I.f = true;
+    const ex = en.x + en.vx * tt * 0.35, ey = en.y + en.vy * tt * 0.15 + (W.boom ? 6 : 0);
+    I.a = Math.atan2(ey - p.y - 1, ex - p.x) + (Math.random() - 0.5) * 0.42 + Math.sin(b.t * 0.07) * 0.12;
+    const range = p.w === 's' ? 100 : p.w === 'k' || p.w === 'l' ? 240 : 190;
+    if (b.seen > 40 && b.t % 100 < 45 && d < range && !en.inv && !(W.boom && d < 40)) I.f = true;
   } else b.seen = 0;
   // am Haken: hochziehen, oben loslassen und auf die Kante laufen
   if (p.hs) {
@@ -334,6 +334,7 @@ function botThink(p) {
       else if (!(tgt && tgt.y > p.y + 30 && groundBelow(g, ax, p.y, 14))) I.mx = 0;
     }
   }
+  I.mx *= 0.8;
   if (b.esc > 0) { b.esc--; I.mx = b.ed; }
   else if (b.t % 30 === 0) { if (Math.hypot(p.x - b.lx, p.y - b.ly) < 2 && !see) { b.esc = 40; b.ed = Math.random() < 0.5 ? -1 : 1; if (!tryHook([10, 160], null)) { I.j = true; b.jt = b.t; } } b.lx = p.x; b.ly = p.y; }
   return I;
@@ -415,7 +416,7 @@ const randCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ
 
 function startHost(online) {
   mode = 'host'; myId = 'h'; roster.clear(); roster.set('h', meInfo());
-  botCount = online ? 0 : 4;
+  botCount = online ? 0 : 3;
   if (!online) { code = ''; beginRound(); return; }
   if (!window.Peer) return say('Online-Bibliothek nicht geladen – Internet prüfen.');
   say('Raum wird erstellt…', 'var(--cyan)');
