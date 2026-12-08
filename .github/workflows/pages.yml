@@ -37,7 +37,7 @@ jobs:
       - name: Nur die Website-Dateien einpacken
         run: |
           mkdir _site
-          cp -r index.html manifest.webmanifest 404.html css js assets vendor _site/
+          cp -r index.html manifest.webmanifest 404.html css js assets vendor pixelarena _site/
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
