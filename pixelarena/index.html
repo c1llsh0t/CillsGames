@@ -234,7 +234,7 @@ function spawn(p, ld) {
 function addPickup(ground, t, x, y) {
   let s = G.spots[0];
   for (let i = 0; i < 20; i++) { s = G.spots[Math.random() * G.spots.length | 0]; if (G.pickups.every((u) => Math.abs(u.x - s.x) > 40 || Math.abs(u.y - (ground ? s.y : u.y)) > 40) && [...G.players.values()].every((p) => !p.alive || Math.abs(p.x - s.x) > 30)) break; }
-  G.pickups.push({ id: ++G.uid, x: x ?? s.x, y: y ?? (ground ? s.y + 2 : s.y - 220), vy: y != null ? -1.6 : 0, r: 0, life: 2400, t: t || DROPS[Math.random() * DROPS.length | 0] });
+  G.pickups.push({ id: ++G.uid, x: x ?? s.x, y: y ?? (ground ? s.y + 2 : -20), vy: y != null ? -1.6 : 0, r: 0, life: 2400, t: t || DROPS[Math.random() * DROPS.length | 0] });
 }
 function fire(p) {
   const W = WEAP[p.w], mx = p.x + Math.cos(p.a) * 9, my = p.y + 1 + Math.sin(p.a) * 9;
@@ -368,8 +368,8 @@ function simTick() {
     if (--u.life <= 0) { G.pickups.splice(i, 1); continue; }
     if (u.r) continue;
     u.vy = Math.min(4, u.vy + 0.14); u.y += u.vy;
-    const ty = Math.floor((u.y + 4) / T);
-    if (u.vy > 0 && u.y > -10 && tileAt(G.grid, Math.floor(u.x / T), ty) && u.x > 0 && u.x < WW) { u.y = ty * T - 4; u.r = 1; G.ev.push({ t: 'l', x: u.x | 0, y: (u.y + 4) | 0 }); }
+    let ty = Math.floor((u.y + 4) / T); const tx = Math.floor(u.x / T);
+    if (u.vy > 0 && u.y > -10 && tileAt(G.grid, tx, ty) && u.x > 0 && u.x < WW) { while (ty > 0 && tileAt(G.grid, tx, ty - 1)) ty--; u.y = ty * T - 4; u.r = 1; G.ev.push({ t: 'l', x: u.x | 0, y: (u.y + 4) | 0 }); }
     else if (u.y > WH + 20) G.pickups.splice(i, 1);
   }
   bl: for (let i = G.bullets.length - 1; i >= 0; i--) {
