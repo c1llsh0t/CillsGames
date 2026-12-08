@@ -69,7 +69,7 @@ input:focus{border-color:var(--cyan)}
     <button class="btn grn" id="bSolo">Solo gegen Bots</button>
     <p class="msg" id="msg" role="status"></p>
     <div class="stats"><div><b id="stK">0</b>Kills</div><div><b id="stW">0</b>Siege</div><div><b id="stS">0</b>Beste Serie</div></div>
-    <p class="help">PC: A/D laufen · W/Leertaste springen (2× = Doppelsprung) · S durch Brücken · Maus zielen · Klick schiessen · <b>B oder Rechtsklick = Greifhaken</b> (halten zieht dich hoch)<br>Handy (quer): linker Daumen laufen, nach oben = springen · rechter Daumen zielen + feuern · Haken-Knopf rechts<br>Am Anfang wählst du deine Waffe. Minigun, Raketenwerfer und Laser fallen vom Himmel. Wer runterfällt, ist raus!</p>
+    <p class="help">PC: A/D laufen · W/Leertaste springen (2× = Doppelsprung) · S durch Brücken · Maus zielen · Klick schiessen · <b>F oder Rechtsklick = Greifhaken</b> (halten zieht dich hoch)<br>Handy (quer): linker Daumen laufen, nach oben = springen · rechter Daumen zielen + feuern · Haken-Knopf rechts<br>Am Anfang wählst du deine Waffe. Minigun, Raketenwerfer und Laser fallen vom Himmel. Wer runterfällt, ist raus!</p>
   </div>
 </section>
 
@@ -851,7 +851,7 @@ function readInput(px, py) {
   let my = keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0;
   let j = keys.has('KeyW') || keys.has('ArrowUp') || keys.has('Space');
   let f = mouse.down || keys.has('KeyJ') || keys.has('KeyK') || keys.has('Enter');
-  let g = keys.has('KeyB') || mouse.right || !!touch.hk;
+  let g = keys.has('KeyF') || mouse.right || !!touch.hk;
   if (touch.mv) { const dx = touch.mv.x - touch.mv.sx, dy = touch.mv.y - touch.mv.sy; if (Math.abs(dx) > 6) mx = Math.max(-1, Math.min(1, dx / 36)); if (dy < -24) j = true; if (dy > 28) my = 1; }
   if (mx) facing = mx < 0 ? Math.PI : 0;
   let a;
@@ -860,7 +860,7 @@ function readInput(px, py) {
     a = touch.a;
     if (touch.am) { const dx = touch.am.x - touch.am.sx, dy = touch.am.y - touch.am.sy; if (Math.hypot(dx, dy) > 10) { a = touch.a = Math.atan2(dy, dx); f = true; } }
     if (touch.hk && !touch.am) a = facing === 0 ? -Math.PI / 3 : -Math.PI * 2 / 3;
-  } else a = keys.has('KeyB') ? (facing === 0 ? -Math.PI / 3 : -Math.PI * 2 / 3) : facing;
+  } else a = keys.has('KeyF') ? (facing === 0 ? -Math.PI / 3 : -Math.PI * 2 / 3) : facing;
   if (pickerOn()) f = false;
   return { mx, my, a, f, j, g, ld: myLd };
 }
