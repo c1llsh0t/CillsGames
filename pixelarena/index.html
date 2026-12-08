@@ -217,7 +217,7 @@ function newGame(mi) {
   for (const id of [...roster.keys()]) if (roster.get(id).bot) roster.delete(id);
   for (let i = 0; i < botCount; i++) { const id = 'b' + i; roster.set(id, { name: 'Bot ' + BOTN[i % BOTN.length], col: COLORS[(i + 3) % COLORS.length][0], lvl: 1 + i, bot: true }); players.set(id, mkPlayer(id, true)); }
   G = { mi, grid, spots: spotsOf(grid), ledges: ledgesOf(grid), players, bullets: [], pickups: [], tick: 0, ev: [], uid: 0 };
-  for (let i = 0; i < 10; i++) addPickup(true);
+  for (let i = 0; i < 4; i++) addPickup(true);
 }
 function mkPlayer(id, bot) { return Object.assign(body(), { id, a: 0, hp: 100, alive: false, resp: 30, inv: 0, w: 'a', ammo: Infinity, cd: 0, k: 0, d: 0, streak: 0, lh: null, lht: -999, ld: null, in: { mx: 0, my: 0, a: 0, f: false, j: false, g: false, ld: null }, bot: bot ? { t: 0, lx: 0, ly: 0, esc: 0, ed: 1, jt: 0, seen: 0, tg: null, ld: START[Math.random() * 3 | 0], hookT: 0, after: 0, ledge: null } : null }); }
 function spawn(p, ld) {
@@ -387,7 +387,7 @@ function simTick() {
     }
     if (--b.life <= 0) { if (W.boom) explode(b.x, b.y, b.o); G.bullets.splice(i, 1); }
   }
-  if (G.tick % 200 === 0 && G.pickups.length < 14) addPickup();
+  if (G.tick % 720 === 0 && G.pickups.length < 6) addPickup();
   let top = 0; for (const p of G.players.values()) top = Math.max(top, p.k);
   if (top >= KILLS || G.tick >= LIMIT) hostEnd();
 }
