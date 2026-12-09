@@ -416,6 +416,12 @@ const toP = (t) => ({ id: t[0], x: t[1], y: t[2], a: t[3], hp: t[4], al: t[5], w
 // ---------- Netzwerk ----------
 let mode = null, peer = null, hostConn = null, myId = null, phase = 'menu', code = '', botCount = 0, mapIdx = 0, endTimer = 0;
 const conns = new Map(), roster = new Map();
+// STUN + mehrere TURN-Relays (auch über Port 443/TCP), damit es durch Handy-Netze, Schul-WLAN und Firewalls geht
+const PEERCFG = { debug: 0, config: { iceServers: [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:global.stun.twilio.com:3478'] },
+  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+  { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
+] } };
 let nextId = 1;
 function show(id) { for (const s of document.querySelectorAll('.scr')) s.classList.toggle('on', s.id === id); }
 function say(t, c = 'var(--pink)') { const m = $('#msg'); m.style.color = c; m.textContent = t; }
@@ -433,9 +439,10 @@ function startHost(online) {
   say('Raum wird erstellt…', 'var(--cyan)');
   const tryOpen = () => {
     code = randCode();
-    peer = new Peer(PFX + code.toLowerCase(), { debug: 0 });
+    peer = new Peer(PFX + code.toLowerCase(), PEERCFG);
     peer.on('open', () => { say(''); phase = 'lobby'; showLobby(); });
-    peer.on('error', (e) => { if (e.type === 'unavailable-id') { peer.destroy(); tryOpen(); } else if (phase === 'menu') say('Fehler: ' + e.type); });
+    peer.on('error', (e) => { if (e.type === 'unavailable-id') { peer.destroy(); tryOpen(); } else if (phase === 'menu') say(e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error' ? 'Online-Server nicht erreichbar – Internet prüfen und nochmal versuchen.' : 'Fehler: ' + e.type); });
+    peer.on('disconnected', () => { try { peer.reconnect(); } catch {} });
     peer.on('connection', onConn);
   };
   tryOpen();
@@ -470,12 +477,15 @@ function joinRoom() {
   if (!/^[A-Z]{4}$/.test(c)) return say('Der Code hat 4 Buchstaben.');
   if (!window.Peer) return say('Online-Bibliothek nicht geladen – Internet prüfen.');
   mode = 'client'; code = c; say('Verbinde…', 'var(--cyan)');
-  peer = new Peer({ debug: 0 });
-  const to = setTimeout(() => { if (mode === 'client' && !myId) { say('Keine Antwort. Stimmt der Code? Ist der Host noch da?'); reset(true); } }, 15000);
+  peer = new Peer(PEERCFG);
+  const to = setTimeout(() => { if (mode === 'client' && !myId) { reset(true); say('Keine Verbindung. Stimmt der Code? Ist der Host noch in der Lobby und hat den Tab offen? Sonst blockiert euer Netz die Verbindung – anderes WLAN oder mobile Daten probieren.'); } }, 25000);
   peer.on('open', () => {
     hostConn = peer.connect(PFX + c.toLowerCase(), { serialization: 'json' });
     hostConn.on('open', () => hostConn.send({ t: 'hello', ...meInfo() }));
     hostConn.on('data', onHostMsg);
+    hostConn.on('error', () => { if (mode === 'client' && !myId) say('Verbindung fehlgeschlagen – nochmal versuchen.'); });
+    const pc = hostConn.peerConnection;
+    if (pc) pc.addEventListener('iceconnectionstatechange', () => { if (pc.iceConnectionState === 'failed' && mode === 'client') { reset(true); say('Euer Netzwerk blockiert die Verbindung. Probiert ein anderes WLAN oder mobile Daten.'); } });
     hostConn.on('close', () => { if (mode === 'client') { reset(true); say('Verbindung zum Host verloren.'); } });
   });
   peer.on('error', (e) => { clearTimeout(to); if (e.type === 'peer-unavailable') say('Raum ' + c + ' nicht gefunden.'); else say('Verbindungsfehler: ' + e.type); reset(true); });
@@ -880,8 +890,8 @@ function readInput(px, py) {
 
 // ---------- Schleife ----------
 let last = performance.now(), acc = 0, sendAcc = 0, myIn = { mx: 0, my: 0, a: 0, f: false, j: false, g: false, ld: null };
-function frame(now) {
-  requestAnimationFrame(frame);
+function frame(now) { requestAnimationFrame(frame); tick(now, true); }
+function tick(now, draw) {
   const dt = Math.min(250, now - last); last = now;
   if (phase !== 'game' && phase !== 'end') return;
   if (phase === 'game' && !myLd && now - roundAt > 9000) pickLd(LS('ld', 'a'));
@@ -909,9 +919,13 @@ function frame(now) {
   }
   if (sv) me.al = sv.al;
   if (mode === 'client' && hostConn?.open && phase === 'game') { sendAcc += dt; if (sendAcc >= 33) { sendAcc = 0; hostConn.send({ t: 'i', mx: r2(myIn.mx), my: myIn.my, a: r2(myIn.a), f: myIn.f, j: myIn.j, g: myIn.g, ld: myLd }); } }
-  render(now);
+  if (draw) render(now);
 }
 requestAnimationFrame(frame);
+try {
+  const tk = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 16)'], { type: 'text/javascript' })));
+  tk.onmessage = () => { if (document.hidden && mode === 'host') tick(performance.now(), false); };
+} catch {}
 
 function currentView(now) {
   if (mode === 'host' && G) { const s = snapCore(); return { P: s.P.map(toP), B: s.B, U: s.U, tl: s.tl, bt: 0 }; }
